@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build (e.g. v0.1.0)
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  check:
+    name: Verify
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --check web/app.js
+      - name: Check tag matches plugin version
+        run: grep -Eq "version[[:space:]]*=[[:space:]]*\"${RELEASE_TAG#v}\"" plugin.go
+      - name: Check formatting
+        run: test -z "$(gofmt -l $(git ls-files '*.go'))"
+      - run: go vet .
+      - run: go test -race .
+      # The file name becomes the plugin id inside CPA, so build it as omc-auth-guard.so.
+      - name: Build Linux plugin for smoke
+        run: CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -tags cshared -buildmode=c-shared -o /tmp/omc-auth-guard.so .
+      - name: Native CPA smoke
+        run: sudo sh test/smoke.sh /tmp/omc-auth-guard.so
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+          args: .
+
+  build:
+    name: Build linux-amd64
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # manylinux2014 (glibc 2.17) keeps the shared library compatible with older Linux containers.
+      - name: Build Linux plugin
+        run: |
+          mkdir -p dist
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/src" -w /src -v "$(go env GOROOT):/opt/go:ro" \
+            -v "$(go env GOMODCACHE):/opt/go-mod:ro" -e GOMODCACHE=/opt/go-mod \
+            -e GOROOT=/opt/go -e CGO_ENABLED=1 -e HOME=/tmp -e GOFLAGS=-buildvcs=false \
+            quay.io/pypa/manylinux2014_x86_64 \
+            /opt/go/bin/go build -trimpath -ldflags="-s -w" -tags cshared -buildmode=c-shared -o dist/omc-auth-guard.so .
+
+      # The CPA plugin store expects <id>_<version>_<os>_<arch>.zip with the library at the zip root.
+      - name: Package
+        run: |
+          name="omc-auth-guard_${RELEASE_TAG#v}_linux_amd64"
+          tar -czf "$name.tar.gz" -C dist omc-auth-guard.so
+          zip -j "$name.zip" dist/omc-auth-guard.so
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-amd64
+          path: omc-auth-guard_*_linux_amd64.*
+          if-no-files-found: error
+
+  release:
+    name: Publish
+    needs: [build, lint]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Generate checksums
+        working-directory: assets
+        run: sha256sum * > checksums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: assets/*
+          generate_release_notes: true

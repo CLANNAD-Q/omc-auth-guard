@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "plugins": [
+    {
+      "id": "omc-auth-guard",
+      "name": "凭证卫士",
+      "description": "Find files in the CLIProxyAPI auth directory that are not accounts (Unknown / module entries) and isolate them safely inside Oh My CPA.",
+      "author": "CLANNAD-Q",
+      "version": "0.1.0",
+      "repository": "https://github.com/CLANNAD-Q/omc-auth-guard",
+      "logo": "https://raw.githubusercontent.com/CLANNAD-Q/omc-auth-guard/main/web/mark.svg",
+      "homepage": "https://github.com/CLANNAD-Q/omc-auth-guard",
+      "license": "MIT",
+      "tags": [
+        "Management",
+        "Auth",
+        "Maintenance",
+        "OMC"
+      ],
+      "locales": {
+        "zh-CN": {
+          "description": "找出 CLIProxyAPI 认证目录里被误当成账号的文件（Unknown、module 等），在 Oh My CPA 里安全隔离、可随时恢复。"
+        }
+      },
+      "install": {
+        "type": "github-release"
+      }
+    }
+  ]
+}

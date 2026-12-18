@@ -1,0 +1,17 @@
+version: "2"
+
+# Focus the release gate on correctness and spelling.
+linters:
+  default: none
+  enable:
+    - govet
+    - ineffassign
+    - misspell
+    - unused
+  settings:
+    misspell:
+      locale: US
+
+formatters:
+  enable:
+    - gofmt
