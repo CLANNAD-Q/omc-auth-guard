@@ -126,6 +126,9 @@ func (s *service) checkDataDir() error {
 	if s.authDir == "" {
 		return errors.New("无法确定认证目录")
 	}
+	if info, err := os.Stat(s.authDir); err != nil || !info.IsDir() {
+		return errors.New("认证目录不存在或不可读")
+	}
 	if insideDir(s.dataDir, s.authDir) {
 		return errors.New("隔离目录不能位于认证目录内，请通过 OMC_AUTH_GUARD_DATA_DIR 指定认证目录之外的路径")
 	}
@@ -164,9 +167,20 @@ func (s *service) isolate(ids []string) (moved int, failed []failedItem, err err
 		_, _ = rand.Read(suffix)
 		qid := s.now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(suffix)
 		dir := s.isolationDir(qid)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		// Mkdir rather than MkdirAll: a colliding random suffix must fail
+		// loudly instead of silently overwriting the earlier record.
+		if err := os.MkdirAll(s.isolationRoot(), 0o700); err != nil {
 			failed = append(failed, failedItem{id, "无法创建隔离目录"})
 			continue
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			_, _ = rand.Read(suffix)
+			qid = s.now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(suffix)
+			dir = s.isolationDir(qid)
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				failed = append(failed, failedItem{id, "无法创建隔离目录"})
+				continue
+			}
 		}
 		// Write metadata before moving the file so an isolated file never
 		// exists without the record needed to restore it.
@@ -229,6 +243,9 @@ func (s *service) restore(qid string) error {
 	src := filepath.Join(s.isolationDir(qid), "file")
 	if _, err := os.Lstat(src); err != nil {
 		return errors.New("隔离文件已丢失")
+	}
+	if err := s.checkDataDir(); err != nil {
+		return err
 	}
 	target := filepath.Join(s.authDir, item.Original)
 	if _, err := os.Lstat(target); err == nil {

@@ -30,12 +30,8 @@ func authDirFromConfig(path string) string {
 		return ""
 	}
 	lines := strings.Split(string(data), "\n")
-	for i := 0; i < len(lines); i++ {
-		line := strings.TrimRight(lines[i], "\r")
-		if !strings.HasPrefix(line, "auth-dir:") {
-			continue
-		}
-		value := strings.TrimSpace(strings.TrimPrefix(line, "auth-dir:"))
+	readValue := func(i int, raw string) (string, int) {
+		value := strings.TrimSpace(raw)
 		switch value {
 		case ">", ">-", ">+", "|", "|-", "|+":
 			var parts []string
@@ -51,22 +47,54 @@ func authDirFromConfig(path string) string {
 				parts = append(parts, strings.TrimSpace(next))
 				i++
 			}
-			value = strings.Join(parts, " ")
+			return strings.Join(parts, " "), i
 		default:
 			if j := strings.Index(value, " #"); j >= 0 {
 				value = value[:j]
 			}
 			value = strings.TrimSpace(value)
-			value = strings.Trim(value, `"'`)
+			return strings.Trim(value, `"'`), i
 		}
-		if value == "" {
-			continue
-		}
+	}
+	resolve := func(value string) string {
 		value = expandHome(value)
 		if !filepath.IsAbs(value) {
 			value = filepath.Join(filepath.Dir(path), value)
 		}
 		return filepath.Clean(value)
+	}
+	section := ""
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimRight(lines[i], "\r")
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		indented := line[0] == ' ' || line[0] == '\t'
+		trimmed := strings.TrimSpace(line)
+		if !indented {
+			section = ""
+			if strings.HasSuffix(trimmed, ":") {
+				section = strings.TrimSuffix(trimmed, ":")
+				continue
+			}
+		}
+		// Top-level auth-dir and the oauth section's auth-dir are both used
+		// by CLIProxyAPI configs; other nested auth-dir keys are unrelated.
+		var raw string
+		switch {
+		case !indented && strings.HasPrefix(trimmed, "auth-dir:"):
+			raw = strings.TrimPrefix(trimmed, "auth-dir:")
+		case indented && section == "oauth" && strings.HasPrefix(trimmed, "auth-dir:"):
+			raw = strings.TrimPrefix(trimmed, "auth-dir:")
+		default:
+			continue
+		}
+		value, end := readValue(i, raw)
+		i = end
+		if value == "" {
+			continue
+		}
+		return resolve(value)
 	}
 	return ""
 }

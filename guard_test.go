@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -178,6 +179,50 @@ func TestRestoreFailsCleanlyWhenIsolatedFileIsGone(t *testing.T) {
 	}
 }
 
+func TestRestoreRefusedWhenAuthDirIsGone(t *testing.T) {
+	auth, data := fixture(t)
+	s := newTestService(auth, data)
+	if _, failed, err := s.isolate([]string{"notype.json"}); err != nil || len(failed) != 0 {
+		t.Fatalf("isolate failed: %v %v", failed, err)
+	}
+	qid := s.listIsolated()[0].ID
+	if err := os.RemoveAll(auth); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.restore(qid); err == nil || !strings.Contains(err.Error(), "认证目录") {
+		t.Fatalf("restore must refuse when the auth dir is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.isolationDir(qid), "file")); err != nil {
+		t.Fatal("the isolated copy must survive a refused restore")
+	}
+}
+
+func TestIsolateIDsAreUniqueWithinOneSecond(t *testing.T) {
+	auth, data := fixture(t)
+	s := newTestService(auth, data)
+	ids := []string{}
+	for i := 0; i < 12; i++ {
+		name := fmt.Sprintf("c%02d.json", i)
+		write(t, filepath.Join(auth, name), `{"x":1}`)
+		ids = append(ids, name)
+	}
+	moved, failed, err := s.isolate(ids)
+	if err != nil || moved != 12 || len(failed) != 0 {
+		t.Fatalf("all 12 must isolate: moved=%d failed=%v err=%v", moved, failed, err)
+	}
+	items := s.listIsolated()
+	seen := map[string]bool{}
+	for _, item := range items {
+		if seen[item.ID] {
+			t.Fatalf("duplicate isolation id %s", item.ID)
+		}
+		seen[item.ID] = true
+	}
+	if len(items) != 12 {
+		t.Fatalf("expected 12 isolated items, got %d", len(items))
+	}
+}
+
 func TestDataDirInsideAuthDirIsRefused(t *testing.T) {
 	auth, _ := fixture(t)
 	s := newTestService(auth, filepath.Join(auth, "guard"))
@@ -241,6 +286,15 @@ func TestResolveAuthDir(t *testing.T) {
 	write(t, config, "auth-dir: >-\n  "+filepath.ToSlash(absolute)+"\nhost: 127.0.0.1\n")
 	if got := authDirFromConfig(config); got != absolute {
 		t.Fatalf("block scalar auth-dir not parsed: %q", got)
+	}
+	oauth := filepath.Join(root, "oauth-auth")
+	write(t, config, "oauth:\n  auth-dir: "+filepath.ToSlash(oauth)+"\n  providers: {}\n")
+	if got := authDirFromConfig(config); got != oauth {
+		t.Fatalf("oauth section auth-dir not parsed: %q", got)
+	}
+	write(t, config, "other:\n  auth-dir: /should/not/match\n")
+	if got := authDirFromConfig(config); got != "" {
+		t.Fatalf("unrelated nested auth-dir must be ignored: %q", got)
 	}
 	if got := authDirFromConfig(filepath.Join(root, "missing.yaml")); got != "" {
 		t.Fatalf("missing config must yield nothing: %q", got)

@@ -17,7 +17,7 @@ ABI 入口：`cliproxy_plugin_init`、`guardCall`、`guardFree`、`guardShutdown
 认证目录（`auth-dir`）按以下顺序确定：
 
 1. 环境变量 `OMC_AUTH_GUARD_AUTH_DIR`
-2. 宿主机进程 `-config` / `--config` 参数指向的配置文件（读取 `/proc/self/cmdline`），其次 `./config.yaml` 中的顶层 `auth-dir:`
+2. 宿主机进程 `-config` / `--config` 参数指向的配置文件（读取 `/proc/self/cmdline`），其次 `./config.yaml` 中的顶层 `auth-dir:` 或 `oauth:` 段下的 `auth-dir:`（支持块标量写法）
 3. `~/.cli-proxy-api`
 
 数据目录（隔离区与忽略状态）按以下顺序确定，且必须位于认证目录之外：
