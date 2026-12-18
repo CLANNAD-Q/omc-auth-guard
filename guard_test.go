@@ -45,6 +45,15 @@ func newTestService(auth, data string) *service {
 	return &service{authDir: auth, dataDir: data, now: func() time.Time { return time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC) }}
 }
 
+func TestNewServiceResolvesDirectories(t *testing.T) {
+	t.Setenv("OMC_AUTH_GUARD_AUTH_DIR", filepath.Join(t.TempDir(), "auth"))
+	t.Setenv("OMC_AUTH_GUARD_DATA_DIR", filepath.Join(t.TempDir(), "data"))
+	s := newService()
+	if s == nil || s.authDir == "" || s.dataDir == "" || s.now == nil {
+		t.Fatalf("newService must resolve both directories: %+v", s)
+	}
+}
+
 func TestScanFlagsOnlyEntriesThatAreNotAccounts(t *testing.T) {
 	auth, _ := fixture(t)
 	report, err := scanAuthDir(auth, nil, time.Now())
